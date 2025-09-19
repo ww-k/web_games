@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>键盘打字小游戏</title>
+    <!-- 引入 Tailwind CSS 以实现快速响应式设计 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* 自定义样式 */
+        body {
+            font-family: cursive, sans-serif;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+
+        /* 掉落的字母样式 */
+        .letter {
+            position: absolute;
+            font-size: 1.75rem;
+            /* 28px */
+            font-weight: bold;
+            color: white;
+            width: 50px;
+            height: 50px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 50%;
+            user-select: none;
+            /* 防止文本被选中 */
+            text-transform: uppercase;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            transition: transform 0.1s ease-out;
+        }
+
+        .letter:hover {
+            transform: scale(1.1);
+        }
+
+        /* 正确按键后的弹出动画 */
+        .pop {
+            animation: pop 0.2s ease-out forwards;
+        }
+
+        @keyframes pop {
+            0% {
+                transform: scale(1);
+                opacity: 1;
+            }
+
+            50% {
+                transform: scale(1.4);
+                opacity: 0.7;
+            }
+
+            100% {
+                transform: scale(0);
+                opacity: 0;
+            }
+        }
+
+        /* 游戏区域的背景网格线，增加视觉趣味 */
+        #game-area {
+            background-image:
+                linear-gradient(rgba(180, 180, 230, 0.3) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(180, 180, 230, 0.3) 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+    </style>
+</head>
+
+<body class="bg-sky-100 flex items-center justify-center min-h-screen p-4 overflow-hidden">
+
+    <div class="w-full max-w-4xl mx-auto text-center">
+        <!-- 游戏标题和说明 -->
+        <h1 class="text-5xl font-bold text-sky-800 mb-2">趣味打字游戏</h1>
+        <p class="text-slate-600 text-lg mb-6">按下键盘上对应的字母，不要让它们掉到地上哦！</p>
+
+        <!-- 新增：字母配置区域 -->
+        <div class="mb-6">
+            <label for="custom-letters" class="text-slate-700 text-lg mr-2">练习指定字母:</label>
+            <input type="text" id="custom-letters" placeholder="例如: asdfjkl" autocomplete="off"
+                class="w-64 p-2 rounded-lg border-2 border-sky-300 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-400 transition text-center">
+        </div>
+
+        <!-- 游戏信息栏：分数和生命值 -->
+        <div class="flex justify-center space-x-12 mb-4 text-2xl text-slate-700">
+            <p>分数: <span id="score" class="font-bold text-sky-600">0</span></p>
+            <p>生命: <span id="lives" class="font-bold text-red-500">5</span></p>
+        </div>
+
+        <div class="relative">
+            <!-- 游戏主区域 -->
+            <div id="game-area"
+                class="w-full h-[60vh] max-h-[500px] bg-sky-50 border-4 border-sky-500 rounded-2xl shadow-2xl relative overflow-hidden mx-auto">
+                <!-- 掉落的字母将通过 JavaScript 添加到这里 -->
+            </div>
+            <!-- 游戏开始/结束的遮罩层 -->
+            <div id="game-overlay"
+                class="absolute inset-0 bg-black bg-opacity-60 flex flex-col items-center justify-center transition-opacity duration-300">
+                <div class="text-center text-white p-8 bg-sky-700 rounded-2xl shadow-lg">
+                    <h2 id="message-title" class="text-6xl font-bold mb-4">准备好了吗?</h2>
+                    <p id="message-text" class="text-xl mb-8">点击按钮开始游戏！</p>
+                    <button id="start-btn"
+                        class="px-10 py-5 bg-emerald-500 text-white font-bold rounded-xl text-3xl hover:bg-emerald-600 transition-transform transform hover:scale-105 shadow-lg">
+                        开始游戏
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 游戏开始/结束的遮罩层 -->
+        <!-- This div has been moved inside the game-area div above -->
+    </div>
+
+    <script>
+        // --- DOM 元素获取 ---
+        const gameArea = document.getElementById('game-area');
+        const scoreDisplay = document.getElementById('score');
+        const livesDisplay = document.getElementById('lives');
+        const gameOverlay = document.getElementById('game-overlay');
+        const messageTitle = document.getElementById('message-title');
+        const messageText = document.getElementById('message-text');
+        const startBtn = document.getElementById('start-btn');
+        const customLettersInput = document.getElementById('custom-letters'); // 新增：获取输入框
+
+        // --- 游戏核心变量 ---
+        let score = 0;
+        let lives = 5;
+        let activeLetters = []; // 存储屏幕上所有活动的字母
+        let gameInterval;
+        let spawnInterval;
+        const alphabet = 'abcdefghijklmnopqrstuvwxyz';
+        let currentGameAlphabet = alphabet; // 新增：当前游戏使用的字母表
+        const letterColors = ['bg-blue-500', 'bg-red-500', 'bg-green-500', 'bg-purple-500', 'bg-orange-500', 'bg-pink-500'];
+
+        // --- 游戏逻辑函数 ---
+
+        /**
+         * 初始化或重置游戏状态
+         */
+        function initGame() {
+            score = 0;
+            lives = 5;
+            scoreDisplay.textContent = score;
+            livesDisplay.textContent = lives;
+            gameArea.innerHTML = ''; // 清空游戏区域
+            activeLetters = [];
+            gameOverlay.classList.add('opacity-0', 'pointer-events-none'); // 隐藏遮罩层
+        }
+
+        /**
+         * 开始游戏
+         */
+        function startGame() {
+            initGame();
+
+            // --- 新增：设置本次游戏的字母 ---
+            const customLetters = customLettersInput.value.toLowerCase().trim();
+            if (customLetters) {
+                // 使用 Set 去除重复字母，并过滤掉非字母字符
+                const uniqueLetters = [...new Set(customLetters.replace(/[^a-z]/g, ''))].join('');
+                // 如果处理后仍有有效字母，则使用，否则退回完整字母表
+                currentGameAlphabet = uniqueLetters || alphabet;
+            } else {
+                currentGameAlphabet = alphabet;
+            }
+            customLettersInput.disabled = true; // 游戏期间禁用输入框
+
+            // 启动游戏主循环和字母生成循环
+            gameInterval = setInterval(gameLoop, 1000 / 30);
+            spawnInterval = setInterval(createLetter, 1200);
+            window.addEventListener('keydown', handleKeyPress);
+        }
+
+        /**
+         * 游戏结束
+         */
+        function endGame() {
+            clearInterval(gameInterval);
+            clearInterval(spawnInterval);
+            window.removeEventListener('keydown', handleKeyPress);
+
+            customLettersInput.disabled = false; // 游戏结束后启用输入框
+
+            // 显示结束信息
+            messageTitle.textContent = '游戏结束!';
+            messageText.innerHTML = `你的最终得分是 <strong class="text-yellow-300 text-2xl">${score}</strong> 分！<br>想再玩一次吗?`;
+            startBtn.textContent = '重新开始';
+            gameOverlay.classList.remove('opacity-0', 'pointer-events-none');
+        }
+
+        /**
+         * 创建一个新的掉落字母
+         */
+        function createLetter() {
+            // 从当前游戏字母表中随机选择一个字母
+            const char = currentGameAlphabet[Math.floor(Math.random() * currentGameAlphabet.length)];
+            const letterEl = document.createElement('div');
+
+            letterEl.className = `letter ${letterColors[Math.floor(Math.random() * letterColors.length)]}`;
+            letterEl.textContent = char;
+
+            const gameAreaWidth = gameArea.offsetWidth;
+            const x = Math.random() * (gameAreaWidth - 50);
+            const y = -50;
+            letterEl.style.left = `${x}px`;
+            letterEl.style.top = `${y}px`;
+
+            const letterObj = {
+                char: char,
+                element: letterEl,
+                x: x,
+                y: y,
+            };
+            activeLetters.push(letterObj);
+            gameArea.appendChild(letterEl);
+        }
+
+        /**
+         * 游戏主循环，负责更新所有字母的位置
+         */
+        function gameLoop() {
+            if (lives <= 0) {
+                endGame();
+                return;
+            }
+
+            for (let i = activeLetters.length - 1; i >= 0; i--) {
+                const letter = activeLetters[i];
+                letter.y += 2;
+                letter.element.style.top = `${letter.y}px`;
+
+                if (letter.y > gameArea.offsetHeight) {
+                    lives--;
+                    livesDisplay.textContent = lives;
+                    letter.element.remove();
+                    activeLetters.splice(i, 1);
+                }
+            }
+        }
+
+        /**
+         * 处理键盘按键事件
+         * @param {KeyboardEvent} e - 键盘事件对象
+         */
+        function handleKeyPress(e) {
+            const typedChar = e.key.toLowerCase();
+
+            for (let i = activeLetters.length - 1; i >= 0; i--) {
+                if (activeLetters[i].char === typedChar) {
+                    const letter = activeLetters[i];
+
+                    score += 10;
+                    scoreDisplay.textContent = score;
+
+                    letter.element.classList.add('pop');
+                    setTimeout(() => {
+                        letter.element.remove();
+                    }, 200);
+
+                    activeLetters.splice(i, 1);
+                    break;
+                }
+            }
+        }
+
+        // --- 事件监听 ---
+        startBtn.addEventListener('click', startGame);
+
+    </script>
+</body>
+
+</html>
